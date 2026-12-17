@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Land Cover Classifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#10221f;--paper:#eef2ee;--panel:#fff;--line:#cfd9d3;--muted:#566b64;
+--cloudy:#8fa3b8;--desert:#c99a4b;--green_area:#4f8a4b;--water:#256f9c}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Instrument Sans",system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.5}
+main{max-width:1020px;margin:0 auto;padding:40px 20px 64px}
+h1{font-family:Fraunces,Georgia,serif;font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:0 0 10px;max-width:18ch}
+h2{font-family:Fraunces,Georgia,serif;font-size:1.3rem;margin:0}
+.lead{color:var(--muted);max-width:60ch;margin:0 0 24px}
+.tabs{display:inline-flex;background:#dfe7e2;border-radius:10px;padding:4px;margin-bottom:16px}
+.tab{background:transparent;color:var(--ink);padding:8px 16px;border-radius:7px}
+.tab[aria-selected=true]{background:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:780px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+.stack>*+*{margin-top:16px}
+#drop{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;
+border:2px dashed var(--line);border-radius:10px;min-height:300px;cursor:pointer;padding:16px}
+#drop.over,#drop:focus-visible{border-color:var(--water);outline:none;background:#f3f8fb}
+#frame{position:relative;display:none;line-height:0;cursor:default}
+#preview{max-width:100%;max-height:340px;border-radius:6px;display:block}
+#overlay{position:absolute;inset:0;display:grid;border-radius:6px;overflow:hidden}
+#overlay div{border:1px solid rgba(255,255,255,.7);transition:filter .15s}
+#overlay div:hover{filter:brightness(1.25);outline:2px solid #fff;outline-offset:-2px}
+button{font:inherit;font-weight:600;background:var(--ink);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.hint{color:var(--muted);font-size:.9rem}
+.label{font-family:Fraunces,Georgia,serif;font-size:2rem;margin:0}
+.err{color:#9a2b1f}
+.notice{background:#fff4e0;border:1px solid #e8c88a;border-radius:8px;padding:10px 12px;font-size:.95rem}
+.row .top{display:flex;justify-content:space-between;font-size:.95rem;margin-bottom:4px}
+.row.win .top{font-weight:600}
+.track{height:10px;background:#e6ece8;border-radius:5px;overflow:hidden}
+.fill{height:100%;width:0;border-radius:5px;transition:width .5s ease}
+.ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.95rem}
+select{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:#fff}
+input[type=range]{accent-color:var(--ink);flex:1;min-width:120px}
+.mix{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#e6ece8}
+.mix span{display:block;height:100%;transition:width .5s ease}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.9rem}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.hist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.item{display:flex;gap:10px;align-items:center;text-align:left;background:#f6f9f7;color:var(--ink);border:1px solid var(--line);font-weight:400;padding:8px}
+.item img{width:48px;height:48px;object-fit:cover;border-radius:6px;flex:none}
+.item b{display:block;font-weight:600}
+.item small{color:var(--muted);display:block;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cam{position:absolute;inset:0;width:100%;height:100%;opacity:.8;pointer-events:none;border-radius:6px}
+.tbl{width:100%;border-collapse:collapse;font-size:.95rem}
+.tbl th,.tbl td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl tr.best td{background:#eef6ee}
+.scroll{overflow-x:auto}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;margin-top:20px}
+.guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.guide div{border-left:4px solid var(--c);padding:4px 12px}
+.guide b{display:block}
+section.block{margin-top:20px}
+@media(prefers-reduced-motion:reduce){.fill,.mix span,#overlay div{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>What is on the ground in this image?</h1>
+<p class="lead">Upload, drop or paste a satellite image. Classify a single tile, or split a larger scene into a grid and map the land cover of every cell.</p>
+
+<div class="tabs" role="tablist" aria-label="Mode">
+  <button class="tab" role="tab" id="tab-single" aria-selected="true">Single tile</button>
+  <button class="tab" role="tab" id="tab-scene" aria-selected="false">Scene map</button>
+  <button class="tab" role="tab" id="tab-compare" aria-selected="false">Compare models</button>
+</div>
+
+<div class="grid" id="demo">
+  <section class="panel">
+    <div id="drop" tabindex="0" role="button" aria-label="Choose an image">
+      <div id="frame"><img id="preview" alt="Selected satellite image"><img id="cam" alt="Heatmap of where the model looked" hidden><div id="overlay" hidden></div></div>
+      <span id="hint">Drop an image here, paste it with Ctrl+V, or click to choose one</span>
+      <input id="file" type="file" accept="image/*" hidden>
+    </div>
+    <p class="hint" id="readout" aria-live="polite"></p>
+  </section>
+
+  <section class="panel stack" aria-live="polite">
+    <div class="ctl">
+      <button id="again" class="ghost" disabled>Run again</button>
+      <label id="gridCtl" hidden>Grid size
+        <select id="gridSel"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select>
+      </label>
+      <label id="camCtl"><input type="checkbox" id="showCam"> Show where the model looked</label>
+      <label id="overlayCtl" hidden><input type="checkbox" id="showOverlay" checked> Show map on image</label>
+    </div>
+    <div class="ctl" id="thrCtl">
+      <label for="thr">Unsure below</label>
+      <input id="thr" type="range" min="50" max="99" value="90">
+      <output id="thrVal">90%</output>
+    </div>
+    <div id="out"><p class="hint">Results appear here as soon as you add an image.</p></div>
+  </section>
+</div>
+
+<section class="panel block" id="cmp" hidden>
+  <div class="head"><h2>Model comparison</h2></div>
+  <div id="cmpBody"><p class="hint">Loading...</p></div>
+</section>
+
+<section class="panel block" id="histSec">
+  <div class="head">
+    <h2>Session history</h2>
+    <div class="ctl"><button id="csv" class="ghost" disabled>Download CSV</button><button id="clear" class="ghost" disabled>Clear</button></div>
+  </div>
+  <div id="hist" class="hist"><p class="hint">Images you classify are listed here. Select one to view its result again.</p></div>
+</section>
+
+<section class="panel block">
+  <h2 style="margin-bottom:12px">The four classes</h2>
+  <div class="guide" id="guide"></div>
+  <p class="hint" style="margin-top:12px">Trained on 5,631 labelled tiles. Photos taken from the ground, or images of anything else, are outside what the model has seen and can get a wrong answer.</p>
+</section>
+</main>
+
+<script>
+const CLS={
+ cloudy:{name:"Cloudy",color:"#8fa3b8",info:"Cloud cover hides the ground from the satellite."},
+ desert:{name:"Desert",color:"#c99a4b",info:"Sand, bare rock and dry open land."},
+ green_area:{name:"Green area",color:"#4f8a4b",info:"Forest, farmland and other vegetation."},
+ water:{name:"Water",color:"#256f9c",info:"Rivers, lakes and sea."}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let mode="single",current=null,thumb="",last=null,history=[];
+
+$("guide").innerHTML=Object.values(CLS).map(c=>`<div style="--c:${c.color}"><b>${c.name}</b>${c.info}</div>`).join("");
+
+/* ---------- mode tabs ---------- */
+function showView(m){
+  const c=m==="compare";
+  $("demo").hidden=c;$("histSec").hidden=c;$("cmp").hidden=!c;
+  $("camCtl").hidden=m!=="single";
+  if(c)loadCompare();
+}
+function setMode(m){
+  mode=m;showView(m);
+  $("tab-compare").setAttribute("aria-selected",m==="compare");
+  if(m==="compare"){$("tab-single").setAttribute("aria-selected",false);$("tab-scene").setAttribute("aria-selected",false);return}
+  $("tab-single").setAttribute("aria-selected",m==="single");
+  $("tab-scene").setAttribute("aria-selected",m==="scene");
+  $("gridCtl").hidden=$("overlayCtl").hidden=m!=="scene";
+  $("thrCtl").hidden=m!=="single";
+  $("overlay").hidden=true;$("readout").textContent="";updateCam();
+  if(current)run();else $("out").innerHTML='<p class="hint">Results appear here as soon as you add an image.</p>';
+}
+$("tab-single").onclick=()=>setMode("single");
+$("tab-scene").onclick=()=>setMode("scene");
+$("tab-compare").onclick=()=>setMode("compare");
+
+/* ---------- loading an image ---------- */
+function setFile(f){
+  if(!f||!f.type.startsWith("image/")){$("out").innerHTML='<p class="err">Choose an image file (JPG or PNG).</p>';return}
+  current=f;
+  const url=URL.createObjectURL(f);
+  $("preview").onload=()=>{makeThumb();};
+  $("preview").src=url;
+  $("frame").style.display="block";$("hint").textContent="Drop, paste or click to replace the image";
+  $("again").disabled=false;
+  run();
+}
+function makeThumb(){
+  const im=$("preview"),c=document.createElement("canvas");c.width=c.height=64;
+  const s=Math.min(im.naturalWidth,im.naturalHeight);
+  c.getContext("2d").drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,64,64);
+  thumb=c.toDataURL("image/jpeg",.7);
+}
+const drop=$("drop"),file=$("file");
+drop.addEventListener("click",e=>{if(e.target.closest("#frame"))return;file.click()});
+drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();file.click()}});
+file.addEventListener("change",()=>{setFile(file.files[0]);file.value=""});
+["dragover","dragenter"].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop",e=>setFile(e.dataTransfer.files[0]));
+document.addEventListener("paste",e=>{
+  const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));
+  if(it)setFile(it.getAsFile());
+});
+$("again").onclick=()=>current&&run();
+$("gridSel").onchange=()=>current&&mode==="scene"&&run();
+
+/* ---------- server calls ---------- */
+async function run(){
+  $("out").innerHTML='<p class="hint">Classifying...</p>';$("overlay").hidden=true;
+  const fd=new FormData();fd.append("image",current);
+  try{
+    if(mode==="single"){
+      const r=await fetch("/predict",{method:"POST",body:fd}),d=await r.json();
+      if(!r.ok)throw new Error(d.error||"Prediction failed.");
+      last={mode,data:d};renderSingle(d);addHistory(d.label,d.scores[d.label],"Single tile");updateCam();
+    }else{
+      fd.append("grid",$("gridSel").value);
+      const r=await fetch("/predict_grid",{method:"POST",body:fd}),d=await r.json();
+      if(!r.ok)throw new Error(d.error||"Prediction failed.");
+      last={mode,data:d};renderScene(d);
+      const top=Object.entries(d.summary).sort((a,b)=>b[1]-a[1])[0];
+      addHistory(top[0],top[1],`Scene ${d.grid}x${d.grid}`);
+    }
+  }catch(e){$("out").innerHTML=`<p class="err">${esc(e.message)}</p>`}
+}
+
+/* ---------- single tile result ---------- */
+function renderSingle(d){
+  const thr=$("thr").value/100,top=d.scores[d.label],unsure=top<thr;
+  let h=unsure
+   ?`<p class="label">Not sure</p><p class="hint">Closest match: ${CLS[d.label].name} (${(top*100).toFixed(1)}%)</p>
+     <div class="notice">Confidence is below ${Math.round(thr*100)}%. This may not be a satellite tile, so treat the answer with care.</div>`
+   :`<p class="label">${CLS[d.label].name}</p><p class="hint">${(top*100).toFixed(1)}% confidence</p>`;
+  Object.entries(d.scores).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>{
+    h+=`<div class="row ${k===d.label?"win":""}"><div class="top"><span>${CLS[k].name}</span><span>${(v*100).toFixed(1)}%</span></div>
+    <div class="track"><div class="fill" style="background:${CLS[k].color}" data-w="${v*100}"></div></div></div>`});
+  $("out").innerHTML=h;
+  requestAnimationFrame(()=>$("out").querySelectorAll(".fill").forEach(f=>f.style.width=f.dataset.w+"%"));
+}
+$("thr").oninput=()=>{
+  $("thrVal").textContent=$("thr").value+"%";
+  if(last&&last.mode==="single"&&mode==="single")renderSingle(last.data);
+};
+
+/* ---------- scene map result ---------- */
+function renderScene(d){
+  const ov=$("overlay"),n=d.grid;
+  ov.style.gridTemplateColumns=`repeat(${n},1fr)`;ov.style.gridTemplateRows=`repeat(${n},1fr)`;
+  ov.innerHTML=d.tiles.map((t,i)=>
+    `<div data-i="${i}" style="background:${CLS[t.label].color}99"></div>`).join("");
+  ov.hidden=!$("showOverlay").checked;
+  ov.onmouseover=e=>{
+    const c=e.target.closest("[data-i]");if(!c)return;
+    const i=+c.dataset.i,t=d.tiles[i];
+    $("readout").textContent=`Row ${Math.floor(i/n)+1}, column ${i%n+1}: ${CLS[t.label].name} (${(t.conf*100).toFixed(1)}% confidence)`;
+  };
+  ov.onmouseleave=()=>$("readout").textContent="Hover a cell to see its class.";
+  $("readout").textContent="Hover a cell to see its class.";
+  const order=Object.entries(d.summary).sort((a,b)=>b[1]-a[1]);
+  $("out").innerHTML=
+   `<p class="label">${CLS[order[0][0]].name} dominates</p>
+    <p class="hint">${n*n} cells classified. Share of the scene by class:</p>
+    <div class="mix" role="img" aria-label="Land cover mix">${order.map(([k,v])=>`<span style="width:${v*100}%;background:${CLS[k].color}"></span>`).join("")}</div>
+    <div class="legend">${order.map(([k,v])=>`<span><i class="dot" style="background:${CLS[k].color}"></i>${CLS[k].name} ${(v*100).toFixed(0)}%</span>`).join("")}</div>`;
+}
+$("showOverlay").onchange=()=>{$("overlay").hidden=!(mode==="scene"&&last&&last.mode==="scene"&&$("showOverlay").checked)};
+
+/* ---------- history + CSV ---------- */
+function addHistory(label,conf,kind){
+  history.unshift({name:current.name||"pasted image",thumb,label,conf,kind,snap:last});
+  renderHistory();
+}
+function renderHistory(){
+  const h=$("hist");
+  $("csv").disabled=$("clear").disabled=!history.length;
+  if(!history.length){h.innerHTML='<p class="hint">Images you classify are listed here. Select one to view its result again.</p>';return}
+  h.innerHTML=history.map((x,i)=>
+   `<button class="item" data-i="${i}"><img src="${x.thumb}" alt=""><span><b>${CLS[x.label].name} ${(x.conf*100).toFixed(0)}%</b><small>${esc(x.name)}</small><small>${x.kind}</small></span></button>`).join("");
+}
+$("hist").onclick=e=>{
+  const b=e.target.closest(".item");if(!b)return;
+  const x=history[+b.dataset.i];last=x.snap;
+  if(x.snap.mode==="single"){setTab("single");renderSingle(x.snap.data)}
+  else{setTab("scene");renderScene(x.snap.data);$("overlay").hidden=true;$("readout").textContent="Upload this image again to see its map on the picture."}
+};
+function setTab(m){ // switch tabs without re-running the server call
+  mode=m;showView(m);$("tab-compare").setAttribute("aria-selected",false);$("tab-single").setAttribute("aria-selected",m==="single");$("tab-scene").setAttribute("aria-selected",m==="scene");
+  $("gridCtl").hidden=$("overlayCtl").hidden=m!=="scene";$("thrCtl").hidden=m!=="single";$("overlay").hidden=true;
+}
+$("clear").onclick=()=>{history=[];renderHistory()};
+$("csv").onclick=()=>{
+  const rows=[["image","mode","top_class","share_or_confidence_percent"],
+    ...history.map(x=>[x.name,x.kind,CLS[x.label].name,(x.conf*100).toFixed(1)])];
+  const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download="classification_results.csv";a.click();
+};
+
+/* ---------- Grad-CAM ---------- */
+let camCache={file:null,url:""};
+async function updateCam(){
+  const cam=$("cam");
+  if(!$("showCam").checked||mode!=="single"||!current){cam.hidden=true;return}
+  try{
+    if(camCache.file!==current){
+      const fd=new FormData();fd.append("image",current);
+      const r=await fetch("/gradcam",{method:"POST",body:fd}),d=await r.json();
+      if(!r.ok)throw new Error(d.error||"Heatmap failed.");
+      camCache={file:current,url:d.heatmap};
+    }
+    cam.src=camCache.url;cam.hidden=false;
+    $("readout").textContent="Warm colours mark the parts of the image that pushed the model toward its answer.";
+  }catch(e){cam.hidden=true;$("readout").textContent=e.message}
+}
+$("showCam").onchange=updateCam;
+
+/* ---------- model comparison ---------- */
+async function loadCompare(){
+  const box=$("cmpBody");
+  try{
+    const r=await fetch("/api/results");if(!r.ok)throw new Error("missing");
+    renderCompare(await r.json());
+  }catch(e){
+    box.innerHTML='<p>No comparison data yet. Run <code>compare_models.py</code> in Colab, download <code>results.json</code>, and put it next to <code>app.py</code>. Then reload this page.</p>';
+  }
+}
+function bars(title,items,unit,lowerBetter){
+  const max=Math.max(...items.map(i=>i.v));
+  const best=lowerBetter?Math.min(...items.map(i=>i.v)):max;
+  return `<div><h3 style="margin:0 0 8px;font-size:1rem">${title}</h3>`+items.map(i=>
+   `<div class="row ${i.v===best?"win":""}"><div class="top"><span>${esc(i.n)}</span><span>${i.v.toFixed(i.d??1)} ${unit}</span></div>
+    <div class="track"><div class="fill" style="width:${i.v/max*100}%;background:${i.v===best?"var(--green_area)":"var(--cloudy)"}"></div></div></div>`).join("")+"</div>";
+}
+function renderCompare(d){
+  const m=[...d.models].sort((a,b)=>b.acc-a.acc),top=m[0].acc;
+  const seeds=d.seeds&&d.seeds.length>1?`Mean of ${d.seeds.length} runs (± is the standard deviation).`:"Single run.";
+  $("cmpBody").innerHTML=
+   `<p class="hint">Same 80/10/10 split for every model, tested on ${d.test_size} held-out images. ${seeds}</p>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Model</th><th>Accuracy</th><th>Macro F1</th><th>Parameters</th><th>TFLite size</th><th>CPU time per image</th></tr></thead><tbody>`+
+   m.map(x=>`<tr class="${x.acc===top?"best":""}"><td>${esc(x.name)}</td><td>${(x.acc*100).toFixed(2)}%${x.acc_std?` ± ${(x.acc_std*100).toFixed(2)}`:""}</td><td>${(x.f1*100).toFixed(2)}%</td><td>${x.params_m.toFixed(2)} M</td><td>${x.tflite_mb.toFixed(1)} MB</td><td>${x.ms.toFixed(1)} ms</td></tr>`).join("")+
+   `</tbody></table></div>
+    <div class="charts">`+
+   bars("Accuracy",m.map(x=>({n:x.name,v:x.acc*100,d:2})),"%",false)+
+   bars("TFLite size",m.map(x=>({n:x.name,v:x.tflite_mb})),"MB",true)+
+   bars("Time per image on CPU",m.map(x=>({n:x.name,v:x.ms})),"ms",true)+
+   `</div><p class="hint" style="margin-top:16px">Green marks the best value in each chart. Accuracy differences of a few images are within noise on a test set this size.</p>`;
+}
+</script>
+</body>
+</html>
